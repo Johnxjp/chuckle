@@ -15,6 +15,7 @@ dependencies = [
     "logfire>=4.33.0",
     "opentelemetry-instrumentation-sqlite3>=0.62b1",
     "huckleberry-api>=0.2.2",
+    "markdownify>=1.2.2",
 ]
 
 [dependency-groups]

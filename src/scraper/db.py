@@ -28,6 +28,13 @@ CREATE TABLE IF NOT EXISTS scraped_content (
     markdown_content TEXT
 );
 
+CREATE TABLE IF NOT EXISTS parsed_content (
+    url TEXT PRIMARY KEY REFERENCES pages(url),
+    title TEXT NOT NULL,
+    content TEXT NOT NULL,
+    time_parsed TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_pages_status ON pages(status);
 """
 
@@ -163,6 +170,47 @@ def upsert_content(conn: sqlite3.Connection, url: str, html: str) -> None:
         (url, _now_iso(), html),
     )
     conn.commit()
+
+
+def fetch_articles_to_parse(
+    conn: sqlite3.Connection, *, only_missing: bool = True
+) -> list[tuple[str, str]]:
+    """Return `(url, html_content)` for processed article pages to parse.
+
+    With `only_missing` (default), skips URLs already in `parsed_content`.
+    """
+    sql = """
+        SELECT s.url, s.html_content
+        FROM scraped_content s
+        JOIN pages p ON p.url = s.url
+        WHERE p.classification = 'article'
+    """
+    if only_missing:
+        sql += " AND s.url NOT IN (SELECT url FROM parsed_content)"
+    sql += " ORDER BY s.url ASC"
+    return conn.execute(sql).fetchall()
+
+
+def upsert_parsed_content(
+    conn: sqlite3.Connection, url: str, title: str, content: str
+) -> None:
+    """Insert or update the parsed title/markdown body for a URL."""
+    conn.execute(
+        """
+        INSERT INTO parsed_content (url, title, content, time_parsed)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(url) DO UPDATE SET
+            title = excluded.title,
+            content = excluded.content,
+            time_parsed = excluded.time_parsed
+        """,
+        (url, title, content, _now_iso()),
+    )
+    conn.commit()
+
+
+def parsed_content_count(conn: sqlite3.Connection) -> int:
+    return conn.execute("SELECT COUNT(*) FROM parsed_content").fetchone()[0]
 
 
 def reset_failed_to_pending(conn: sqlite3.Connection) -> int:
